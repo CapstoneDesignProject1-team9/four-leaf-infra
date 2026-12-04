@@ -27,17 +27,17 @@
 ```
 [GitHub Organization: CapstoneDesignProject1-team9]
 
- four-laef-frontend  (React/Vite)
+ four-leaf-frontend  (React/Vite)
    └── push to main
          ├── CI: npm build + lint                     ← ci.yml
          └── CD trigger: ECR push → dispatch ─────────────────┐
                                                                 │ repository_dispatch
  four-leaf-backend  (Spring Boot)                              │
    └── push to main                                            │
-         ├── CI: Gradle build + test                 ← ci.yml  │
+         ├── CI: Maven build + test                  ← ci.yml  │
          └── CD trigger: ECR push → dispatch ─────────────────►│
                                                                 │
- four-leaf-AI  (Python/LangChain + HyperCLOVA X)               │
+ four-leaf-AI  (FastAPI RAG + Claude 어드바이저)               │
    └── push to main                                            │
          ├── CI: ruff lint + pytest                  ← ci.yml  │
          └── CD trigger: ECR push → dispatch ─────────────────►│
@@ -56,8 +56,12 @@ AWS EC2 (Ubuntu)
 │   └── /ai/     → AI        :8000     │
 │                                      │
 │  PostgreSQL :5432 (내부 전용)         │
-│  Redis      :6379 (내부 전용)         │
+│  ai-data/  ← S3에서 받은 벡터DB        │
 └──────────────────────────────────────┘
+                 │ HTTPS
+                 ▼
+   Modal (GPU, vLLM: Llama 3.1 8B + student-lora)
+   Anthropic API (교수자 어드바이저)
 ```
 
 ---
@@ -82,9 +86,12 @@ four-leaf-infra/
 │   ├── deploy.sh                 # 배포 실행 스크립트
 │   ├── rollback.sh               # 롤백 스크립트
 │   └── health-check.sh           # 헬스체크 스크립트
+├── service-repos/                # 각 서비스 레포 trigger-cd.yml 원본 사본
+├── loadtest/                     # Locust 부하테스트와 결과 HTML
 ├── docker-compose.yml            # 프로덕션 전체 스택
-├── docker-compose.dev.yml        # 로컬 개발용
-└── .env.example                  # 환경변수 템플릿
+├── docker-compose.dev.yml        # 로컬 개발용 (--profile gpu 시 로컬 vLLM)
+├── .env.example                  # 프로덕션 환경변수 템플릿
+└── .env.dev.example              # 로컬 개발 환경변수 템플릿
 ```
 
 ---
@@ -96,9 +103,8 @@ four-leaf-infra/
 | Nginx | 80 / 443 | Public |
 | Frontend (React/Vite) | 3000 | `https://your-domain/` |
 | Backend (Spring Boot) | 8080 | `https://your-domain/api/` |
-| AI (Python/LangChain) | 8000 | `https://your-domain/ai/` |
+| AI (FastAPI) | 8000 | `https://your-domain/ai/` |
 | PostgreSQL | 5432 | 내부 전용 |
-| Redis | 6379 | 내부 전용 |
 
 ---
 
@@ -150,6 +156,7 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
 | `AWS_ACCESS_KEY_ID` | `AKIA...` | AWS IAM Access Key |
 | `AWS_SECRET_ACCESS_KEY` | `...` | AWS IAM Secret Key |
 | `AWS_REGION` | `ap-northeast-2` | AWS 리전 (서울) |
+| `AI_RAG_S3_URI` | `s3://<bucket>/vectorstores` | Deploy AI가 EC2의 `ai-data/vectorstores`로 sync하는 벡터DB 위치 |
 
 > **SSH 키 생성:**
 > ```bash
@@ -197,7 +204,7 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
          ▼
 2. ci.yml 실행 (PR + push 모두)
    Frontend: npm ci → lint → build
-   Backend:  Gradle build → test
+   Backend:  Maven build → test
    AI:       pip install → ruff → pytest
          │
    ✅ CI 통과 + main branch인 경우만
@@ -212,6 +219,7 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
 4. four-leaf-infra deploy-*.yml 실행
    - EC2 SSH 접속
    - ECR 이미지 pull
+   - (AI만) S3 벡터DB를 ai-data/vectorstores로 sync
    - .env 파일 IMAGE 주소 업데이트 (sed, 원자적)
    - docker compose up -d --no-deps
    - health-check.sh 실행
@@ -243,12 +251,16 @@ GitHub Actions UI에서 수동으로 배포할 수 있습니다.
 ## 💻 로컬 개발 환경
 
 ```bash
-# 1. 환경변수 파일 생성
-cp .env.example .env.dev
-nano .env.dev   # 개발용 값으로 수정
+# 0. four-leaf-AI, four-leaf-backend, four-leaf-frontend를 이 레포와 같은 폴더에 clone
+#    AI 컨테이너는 ../four-leaf-AI를 마운트하므로 그 안에 벡터DB가 있어야 합니다
+#    (four-leaf-AI README의 '벡터DB 받기' 참고)
 
-# 2. 전체 스택 실행
-docker compose -f docker-compose.dev.yml up -d
+# 1. 환경변수 파일 생성
+cp .env.dev.example .env.dev
+nano .env.dev   # ANTHROPIC_API_KEY, VLLM_BASE_URL(Modal 주소), VLLM_PROXY_* 입력
+
+# 2. 전체 스택 실행 (GPU 머신에서 로컬 vLLM까지 띄우려면 --profile gpu 추가)
+docker compose -f docker-compose.dev.yml up -d --build
 
 # 3. 로그 확인
 docker compose -f docker-compose.dev.yml logs -f
@@ -278,6 +290,7 @@ docker compose -f docker-compose.dev.yml down
 | `DEPLOY_USER` | ✅ | | | | SSH 유저 |
 | `DEPLOY_SSH_KEY` | ✅ | | | | SSH private key |
 | `DEPLOY_PORT` | ✅ | | | | SSH 포트 |
+| `AI_RAG_S3_URI` | ✅ | | | | S3 벡터DB 경로 |
 | `AWS_ACCESS_KEY_ID` | ✅ | ✅ | ✅ | ✅ | AWS Access Key |
 | `AWS_SECRET_ACCESS_KEY` | ✅ | ✅ | ✅ | ✅ | AWS Secret Key |
 | `INFRA_DISPATCH_TOKEN` | | ✅ | ✅ | ✅ | infra repo PAT |
