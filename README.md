@@ -78,7 +78,7 @@ four-leaf-infra/
 │       └── deploy-all.yml        # 전체 스택 수동 배포
 ├── docker/
 │   ├── nginx/
-│   │   ├── nginx.conf            # 프로덕션 Nginx 설정 (HTTPS)
+│   │   ├── nginx.conf            # 프로덕션 Nginx 설정 (HTTP 80, EC2 IP로 접속)
 │   │   └── nginx.dev.conf        # 개발용 Nginx 설정 (HTTP)
 │   └── postgres/
 │       └── init.sql              # DB 초기화 SQL
