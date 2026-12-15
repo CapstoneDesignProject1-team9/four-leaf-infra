@@ -39,7 +39,7 @@
                                                                 │
  four-leaf-AI  (FastAPI RAG + Claude 어드바이저)               │
    └── push to main                                            │
-         ├── CI: ruff lint + pytest                  ← ci.yml  │
+         ├── CI: ruff lint + pytest        ← trigger-cd.yml  │
          └── CD trigger: ECR push → dispatch ─────────────────►│
                                                                 ▼
                                                     [four-leaf-infra]
