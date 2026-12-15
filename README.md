@@ -187,12 +187,14 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
 
 ## ⚙️ 각 서비스 레포 설정 (최초 1회)
 
-각 서비스 레포에는 이미 다음 두 워크플로우 파일이 포함되어 있습니다:
+frontend와 backend 레포에는 이미 다음 두 워크플로우 파일이 포함되어 있습니다:
 
 | 파일 | 역할 |
 |------|------|
-| `.github/workflows/ci.yml` | PR/push 시 CI (빌드, 테스트, 린트) |
+| `.github/workflows/ci.yml` | PR 시 CI (빌드, 테스트, 린트). backend는 main push에도 실행 |
 | `.github/workflows/trigger-cd.yml` | main push 시 CI → ECR push → infra dispatch |
+
+AI 레포에는 `ci.yml`이 없습니다. `trigger-cd.yml`이 PR에서는 CI(ruff, pytest)만, main push에서는 CI 통과 후 ECR push와 infra dispatch까지 실행합니다. `deploy-modal.yml`은 Modal 배포를 수동으로(`workflow_dispatch`) 실행할 때만 씁니다.
 
 > Secrets만 등록하면 바로 동작합니다.
 
