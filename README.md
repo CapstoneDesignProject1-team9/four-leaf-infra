@@ -100,11 +100,13 @@ four-leaf-infra/
 
 | 서비스 | 컨테이너 내부 포트 | 외부 접근 경로 |
 |--------|:-----------------:|---------------|
-| Nginx | 80 / 443 | Public |
-| Frontend (React/Vite) | 3000 | `https://your-domain/` |
-| Backend (Spring Boot) | 8080 | `https://your-domain/api/` |
-| AI (FastAPI) | 8000 | `https://your-domain/ai/` |
+| Nginx | 80 | Public |
+| Frontend (React/Vite) | 3000 | `http://<EC2 IP>/` |
+| Backend (Spring Boot) | 8080 | `http://<EC2 IP>/api/` |
+| AI (FastAPI) | 8000 | `http://<EC2 IP>/ai/` |
 | PostgreSQL | 5432 | 내부 전용 |
+
+> 도메인과 HTTPS는 아직 적용하지 않았습니다. 붙일 때는 git 이력의 443 server 블록과 인증서 설정을 되살립니다.
 
 ---
 
