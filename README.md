@@ -206,7 +206,7 @@ AI 레포에는 `ci.yml`이 없습니다. `trigger-cd.yml`이 PR에서는 CI(ruf
 1. 개발자가 PR 생성 / main push
          │
          ▼
-2. ci.yml 실행 (PR + push 모두)
+2. CI 실행 (PR: ci.yml, AI는 trigger-cd.yml / main push: trigger-cd.yml이 CI를 다시 실행)
    Frontend: npm ci → lint → build
    Backend:  Maven build → test
    AI:       pip install → ruff → pytest
