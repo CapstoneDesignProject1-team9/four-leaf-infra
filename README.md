@@ -39,7 +39,7 @@
                                                                 │
  four-leaf-AI  (FastAPI RAG + Claude 어드바이저)               │
    └── push to main                                            │
-         ├── CI: ruff lint + pytest                  ← ci.yml  │
+         ├── CI: ruff lint + pytest        ← trigger-cd.yml  │
          └── CD trigger: ECR push → dispatch ─────────────────►│
                                                                 ▼
                                                     [four-leaf-infra]
@@ -50,7 +50,7 @@
 ```
 AWS EC2 (Ubuntu)
 ┌──────────────────────────────────────┐
-│  Nginx (80 / 443)                    │
+│  Nginx (80)                          │
 │   ├── /        → Frontend  :3000     │
 │   ├── /api/    → Backend   :8080     │
 │   └── /ai/     → AI        :8000     │
@@ -78,7 +78,7 @@ four-leaf-infra/
 │       └── deploy-all.yml        # 전체 스택 수동 배포
 ├── docker/
 │   ├── nginx/
-│   │   ├── nginx.conf            # 프로덕션 Nginx 설정 (HTTPS)
+│   │   ├── nginx.conf            # 프로덕션 Nginx 설정 (HTTP 80, EC2 IP로 접속)
 │   │   └── nginx.dev.conf        # 개발용 Nginx 설정 (HTTP)
 │   └── postgres/
 │       └── init.sql              # DB 초기화 SQL
@@ -100,11 +100,22 @@ four-leaf-infra/
 
 | 서비스 | 컨테이너 내부 포트 | 외부 접근 경로 |
 |--------|:-----------------:|---------------|
-| Nginx | 80 / 443 | Public |
-| Frontend (React/Vite) | 3000 | `https://your-domain/` |
-| Backend (Spring Boot) | 8080 | `https://your-domain/api/` |
-| AI (FastAPI) | 8000 | `https://your-domain/ai/` |
+| Nginx | 80 | Public |
+| Frontend (React/Vite) | 3000 | `http://<EC2 IP>/` |
+| Backend (Spring Boot) | 8080 | `http://<EC2 IP>/api/` |
+| AI (FastAPI) | 8000 | `http://<EC2 IP>/ai/` |
 | PostgreSQL | 5432 | 내부 전용 |
+
+> 도메인과 HTTPS는 아직 적용하지 않았습니다. 붙일 때는 git 이력의 443 server 블록과 인증서 설정을 되살립니다.
+
+### Nginx 라우팅 (`docker/nginx/nginx.conf`)
+
+| 경로 | 전달 대상 | 대기 시간 | 비고 |
+|------|-----------|-----------|------|
+| `/` | Frontend :3000 | 기본값 | SPA |
+| `/api/` | Backend :8080 | 읽기 130초 | 백엔드의 AI 호출 대기(120초)보다 길게 둠 |
+| `/ai/` | AI :8000 | 읽기 120초 | `proxy_buffering off`(스트리밍 응답용), 접두사 `/ai/`는 제거하고 전달 |
+| `/health` | Nginx 자체 | - | 헬스체크 |
 
 ---
 
@@ -185,12 +196,14 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
 
 ## ⚙️ 각 서비스 레포 설정 (최초 1회)
 
-각 서비스 레포에는 이미 다음 두 워크플로우 파일이 포함되어 있습니다:
+frontend와 backend 레포에는 이미 다음 두 워크플로우 파일이 포함되어 있습니다:
 
 | 파일 | 역할 |
 |------|------|
-| `.github/workflows/ci.yml` | PR/push 시 CI (빌드, 테스트, 린트) |
+| `.github/workflows/ci.yml` | PR 시 CI (빌드, 테스트, 린트). backend는 main push에도 실행 |
 | `.github/workflows/trigger-cd.yml` | main push 시 CI → ECR push → infra dispatch |
+
+AI 레포에는 `ci.yml`이 없습니다. `trigger-cd.yml`이 PR에서는 CI(ruff, pytest)만, main push에서는 CI 통과 후 ECR push와 infra dispatch까지 실행합니다. `deploy-modal.yml`은 Modal 배포를 수동으로(`workflow_dispatch`) 실행할 때만 씁니다.
 
 > Secrets만 등록하면 바로 동작합니다.
 
@@ -202,7 +215,7 @@ AWS 콘솔 → **ECR** → **Create repository** 에서 각 이미지 리포지�
 1. 개발자가 PR 생성 / main push
          │
          ▼
-2. ci.yml 실행 (PR + push 모두)
+2. CI 실행 (PR: ci.yml, AI는 trigger-cd.yml / main push: trigger-cd.yml이 CI를 다시 실행)
    Frontend: npm ci → lint → build
    Backend:  Maven build → test
    AI:       pip install → ruff → pytest
